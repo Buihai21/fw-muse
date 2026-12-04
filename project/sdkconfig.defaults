@@ -1,0 +1,342 @@
+# ---- sdkconfig.defaults.base ----
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Default target: ESP32-C5 (RISC-V, Wi-Fi 6), the chip in Muse Home Link.
+# Board overlays in devices/ select other targets.
+CONFIG_IDF_TARGET="esp32c5"
+CONFIG_ESP32C5_REV_MAX_FULL=199
+# C5 max CPU is 240 MHz.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# Public builds use the ESP32-C5 DevKitC-1 addressable status LED on GPIO27.
+CONFIG_HOMEHUB_LED_BACKEND_DEVKIT_GPIO27=y
+# The DevKitC-1 BOOT button is the active-low setup/reset input on GPIO28.
+CONFIG_HOMEHUB_BUTTON_GPIO=28
+
+# Public builds do not accept OTA updates unless explicitly enabled.
+CONFIG_HOMEHUB_OTA_ENABLED=n
+
+# Private support reports are submitted as attachments through the existing
+# authenticated support path and never exposed in user-visible chat.
+CONFIG_HOMEHUB_SUPPORT_BUG_REPORT=y
+
+# Optimize for performance (-O2). The default is debug (-Og) which
+# leaves significant throughput on the table for TLS, lwIP, and the
+# tunnel framing path.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Bound recursive JSON parsing on the 8-12 KB network task stacks.
+CONFIG_CJSON_NESTING_LIMIT=16
+
+# Quad I/O flash at 80 MHz. The C5 has a 32 KB I-cache with no L2 —
+# cache misses go straight to SPI flash, so bus width and clock matter.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+# Flash: 8 MB (Muse Home Link default). Works unchanged on 16 MB boards
+# (upper 8 MB unused).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="8MB"
+
+# 8 MB Quad PSRAM — extra heap for TLS/WS buffers.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+# Reserve 64 KB internal SRAM from the PSRAM fallback allocator. With BLE
+# active (~80 KB NimBLE), the default 32 KB reserve left too little contiguous
+# internal SRAM for HW AES DMA buffers under burst TLS ("esp-aes: Failed to
+# allocate memory").
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+# Keep GDMA control functions in IRAM. C5 can DMA payloads in PSRAM;
+# AES DMA descriptors still require DMA-capable internal SRAM.
+CONFIG_GDMA_CTRL_FUNC_IN_IRAM=y
+
+# With PSRAM enabled, cache stalls can extend critical sections past the
+# default 300 ms int-WDT window. Espressif's iperf example disables both
+# watchdogs for the same reason.
+CONFIG_ESP_INT_WDT=n
+CONFIG_ESP_TASK_WDT_EN=n
+
+# Custom partition table (dual-OTA: ota_0/ota_1 + otadata for device.ota)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# Move the partition table from the IDF default 0x8000 to 0x10000. A Secure Boot
+# V2 bootloader (release builds) grows past the 0x6000 ceiling at 0x8000; the
+# table must sit higher. dev and release share this geometry so dev builds
+# exercise the exact production layout — only release burns eFuses. The matching
+# partition offsets are in partitions.csv.
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# Read board-specific PHY init data from the `phy_init` partition (0x19000)
+# when present. With this off (the IDF default), the partition is ignored and
+# the embedded default is always used.
+CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION=y
+# Blank-partition fallback: if 0x19000 is empty/unverifiable (dev board, or an
+# uncalibrated unit), restore the embedded default into the partition and keep
+# going rather than bootlooping — so Wi-Fi still associates. Standalone public
+# builds use this fallback without requiring a board-specific calibration blob.
+CONFIG_ESP_PHY_DEFAULT_INIT_IF_INVALID=y
+
+# OTA auto-rollback: a freshly-flashed image boots as PENDING_VERIFY and is
+# reverted by the bootloader on the next reset unless the app calls
+# esp_ota_mark_app_valid_cancel_rollback() (see ota_verify_task in app.c).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# OTA image signing WITHOUT hardware secure boot. The build signs the app with
+# the RSA-3072 key below (Secure Boot v2 app-signing scheme); esp_https_ota
+# verifies the signature on every update, so only images signed by this key can
+# be installed. dev_signing_key.pem is a SHARED DEV KEY checked into the repo —
+# replace it with a secret release key (kept out of git) before shipping.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="dev_signing_key.pem"
+
+# Bluetooth: NimBLE host only (smaller than Bluedroid). Needed for first-time
+# provisioning + iOS app pairing.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_EXT_ADV=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+
+# TLS: root CA bundle for HTTPS / WSS / OTA.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# TLS record sizes. Outbound was 4 KB but each TLS record carries
+# encrypt/MAC/header overhead — 16 KB records cut that overhead 4x.
+# An ESP32-S3 benchmark measured this as the single biggest TLS
+# throughput lever (5.6 → 15+ Mbit/s). Cost: ~12 KB more PSRAM.
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=16384
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+# DYNAMIC_BUFFER off — its heap path doesn't honor EXTERNAL_MEM_ALLOC, so it
+# fragmented internal SRAM. Static buffers cost ~12 KB/connection but draw from
+# mbedtls_calloc, which is routed through PSRAM below.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=n
+# Route mbedtls allocations through PSRAM (the 16 KB IN buffer + handshake
+# structures come from the 8 MB external pool; internal SRAM stays free).
+CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=n
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
+CONFIG_ESP_TLS_USING_MBEDTLS=y
+
+# Community v5 pairing uses ephemeral ECDH without a manufacturer credential.
+# Release overlays opt into deterministic eFuse ECDSA for official v5 pairing.
+# The production fleet scalar is shared, so deterministic signing is mandatory.
+CONFIG_HOMEHUB_PAIRING_EFUSE_AUTH=n
+CONFIG_MBEDTLS_HARDWARE_ECDSA_SIGN=y
+CONFIG_MBEDTLS_ECDSA_DETERMINISTIC=y
+
+# Main task stack (TLS handshake is hungry).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_VERSION_1=y
+CONFIG_LOG_MODE_TEXT=y
+CONFIG_LOG_COLORS=n
+CONFIG_LOG_TIMESTAMP_SOURCE_RTOS=y
+
+# WiFi: no NVS (we only show visible APs, creds are in our own config store).
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+# WiFi MAC layer: widen the block-ack window to match the AP's addba response;
+# cap TX buffers at 32 to keep DMA-capable internal SRAM free for HW AES during
+# bursts (BLE ~43 KB + WiFi TX was exhausting DMA heap under tunnel traffic).
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=64
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_TX_BA_WIN=32
+CONFIG_ESP_WIFI_RX_BA_WIN=32
+
+# L3-over-WS tunnel: lwIP IP forwarding + NAPT so packets arriving on the tunnel
+# netif are source-NAT'd out the WiFi STA. (The thread-safe netifapi_* wrappers
+# tunnel_netif.c uses are always available in ESP-IDF's lwIP — no flag needed.)
+# Bound TCP payload occupancy in internal RAM: 16 KiB in each direction instead
+# of 64 KiB, leaving DMA headroom for AES and WiFi bursts. Per-direction TCP
+# window ceiling is ~16 KiB / RTT (2.62 Mbit/s at 50 ms), before protocol costs.
+# Camera-relevant ceiling: ~2.6 Mbit/s at 50 ms RTT, with lower usable goodput.
+# Keep receive mboxes and IRAM hot paths for throughput. The C5 moves lwIP and
+# Wi-Fi heap allocations to PSRAM and doubles these windows in
+# sdkconfig.defaults.esp32c5.
+CONFIG_LWIP_TCP_WND_DEFAULT=16384
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
+CONFIG_LWIP_IP_FORWARD=y
+CONFIG_LWIP_IPV4_NAPT=y
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=64
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+CONFIG_LWIP_IRAM_OPTIMIZATION=y
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=y
+# Bypass the tcpip thread on single-core: calling thread grabs a mutex
+# instead of posting + context-switching. Used in Espressif's C5 iperf.
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
+CONFIG_LWIP_TCPIP_CORE_LOCKING_INPUT=y
+
+# 1 kHz tick for finer scheduling granularity (default 100 Hz = 10 ms).
+CONFIG_FREERTOS_HZ=1000
+
+# Don't abort if PSRAM init fails on first boot (can happen on power-on reset).
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Skip PSRAM memtest — intermittent 3/262144 failures on first power-on reset
+# with C5 rev 1.2 cause abort; succeeds on warm reboot. Not worth blocking boot.
+CONFIG_SPIRAM_MEMTEST=n
+# ---- devices\sdkconfig.muse ----
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Boards with the full UI: Home Link plus the avatar, voice and settings UI
+# (components/muse). Load after sdkconfig.defaults, then one board overlay:
+# sdkconfig.muse-waveshare-s3-175c, sdkconfig.muse-aipi,
+# sdkconfig.muse-waveshare-c6-18, sdkconfig.muse-sensecap-watcher,
+# sdkconfig.muse-espressif-box-3, sdkconfig.muse-m5stack-sticks3,
+# sdkconfig.muse-m5stack-stopwatch, sdkconfig.muse-m5stack-cores3,
+# sdkconfig.muse-m5stack-stickc-plus2 or sdkconfig.muse-guition-jc3248w535.
+# Link owns Wi-Fi, BLE pairing, credentials and OTA; the display shows Link's
+# status instead of a status LED.
+CONFIG_HOMEHUB_LED_BACKEND_MUSE=y
+# These boards pair in community mode (no factory key). The Hatch app lists
+# community devices by this name, and only with hatch_link.community_devices on.
+CONFIG_HOMEHUB_BLE_NAME_PREFIX="MuseGadget"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+# These boards ship Link with OTA on.
+CONFIG_HOMEHUB_OTA_ENABLED=y
+# The display, audio and BLE leave little internal RAM, and Link still needs
+# internal task stacks once Wi-Fi is up. Send small allocations to PSRAM too.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+
+# LVGL avatar and settings UI.
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_DEF_REFR_PERIOD=15
+CONFIG_LV_OBJ_STYLE_CACHE=y
+CONFIG_LV_FONT_UNSCII_8=y
+CONFIG_LV_FONT_UNSCII_16=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_20=y
+CONFIG_LV_THEME_DEFAULT_DARK=y
+# Print LVGL's warnings to the console, including the expression of a failed
+# assert just before components/muse/CMakeLists.txt's handler aborts.
+CONFIG_LV_USE_LOG=y
+CONFIG_LV_LOG_LEVEL_WARN=y
+CONFIG_LV_LOG_PRINTF=y
+
+# NimBLE: Link's pairing service and Muse's phone setup service share one
+# connection. Bonds persist so the phone setup passkey is asked once.
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=256
+
+# Muse's Hatch client derives its Noise keys with HKDF.
+CONFIG_MBEDTLS_HKDF_C=y
+
+# The display, touch and audio drivers need DMA-capable internal RAM, which
+# Link's C5 tuning spends on Wi-Fi speed. Keep Wi-Fi/lwIP hot paths in flash
+# (on the S3 and C6, IRAM comes out of the same SRAM) and hold fewer resident
+# Wi-Fi RX buffers; the RX block-ack window may be at most twice that count.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=n
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_RX_BA_WIN=16
+CONFIG_ESP_WIFI_TX_BA_WIN=16
+
+# These boards carry no board-specific PHY calibration blob; use the embedded
+# default like the stock Muse firmware.
+CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION=n
+
+# TLS in software AES: hardware AES bounces PSRAM records through DMA-capable
+# internal RAM, which Wi-Fi TX takes during uploads ("esp-aes: Failed to
+# allocate memory"). Software AES is fast enough for these streams.
+CONFIG_MBEDTLS_HARDWARE_AES=n
+
+# Waking from a Wi-Fi nap rejoins, and the DHCP client's two ARP probes held
+# each new lease back a second before binding it. The router has already
+# checked the address it offers.
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y
+# ---- devices\sdkconfig.muse-fnk0104b ----
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Freenove FNK0104B: ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM),
+# 2.8" 240x320 ILI9341 touch LCD, ES8311 speaker and mic, WS2812 on GPIO42,
+# battery on GPIO9. Native USB Serial/JTAG (303a:1001), BOOT on GPIO0.
+# Source: https://github.com/Freenove/Freenove_ESP32_S3_Display
+# Load last, after sdkconfig.defaults and sdkconfig.muse.
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_MUSE_BOARD_FNK0104B=y
+CONFIG_HOMEHUB_BUTTON_GPIO=0
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# PSRAM is required for the UI, images, voice session and tunnel.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Static buffers in PSRAM: Wi-Fi's, lwIP's and BT's, and those marked
+# EXT_RAM_BSS_ATTR (Muse's chat turn, the tunnel batch). Without it free
+# internal RAM falls to 6 KB pieces and BLE setup can't start its 8 KB task.
+# The chip always has PSRAM, so booting without it needn't be allowed.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# CONFIG_SPIRAM_IGNORE_NOTFOUND is not set
+# That forces Wi-Fi's TX buffers static, in internal RAM: 8, not 16, at 1.6 KB
+# each, which voice over the tunnel doesn't fill.
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
