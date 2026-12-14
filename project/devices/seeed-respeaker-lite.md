@@ -14,45 +14,63 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# Seeed reSpeaker Lite kèm XIAO ESP32-S3 (thử nghiệm)
+# Seeed reSpeaker Lite with XIAO ESP32-S3 (experimental)
 
-Cấu hình này bổ sung đèn LED trạng thái RGB và tính năng ghi chú thoại nhấn để nói (push-to-talk). Giữ nút BOOT trên XIAO, nói, sau đó thả ra; câu trả lời sẽ xuất hiện dưới dạng văn bản trong ứng dụng Muse. Thiết bị sử dụng kênh micro đã qua xử lý bởi chip XMOS qua giao tiếp I2S 16 kHz.
+This profile adds an RGB status LED and push-to-talk voice notes. Hold the
+XIAO BOOT button, speak, then release; replies appear as text in the Muse app.
+It uses the XMOS-processed microphone channel over 16 kHz I2S.
 
-## Trước khi nạp firmware
+## Before flashing
 
-Sử dụng bo mạch reSpeaker Lite có gắn mô-đun XIAO ESP32-S3, 8 MB flash và 8 MB octal PSRAM. Gắn ăng-ten ngoài cho XIAO và sử dụng mạng Wi-Fi 2.4 GHz.
+Use the reSpeaker Lite with an attached XIAO ESP32-S3, 8 MB flash and 8 MB
+octal PSRAM. Attach the XIAO's external antenna and use 2.4 GHz Wi-Fi.
 
-Chip XMOS bắt buộc phải chạy **firmware I2S 16 kHz phiên bản v1.0.9** của Seeed. Các bản nạp USB audio và I2S 48 kHz không khớp với cấu hình này. Nếu cần, hãy cài đặt bản nạp I2S qua cổng USB của bo mạch lớn theo [hướng dẫn firmware của Seeed](https://wiki.seeedstudio.com/reSpeaker_usb_v3/).
-Lệnh nạp flash ESP32 bên dưới không cập nhật cho chip XMOS.
+The XMOS must run Seeed's **16 kHz I2S firmware v1.0.9**. The USB audio and
+48 kHz I2S images do not match this profile. If needed, install the I2S image
+through the larger board's USB port using [Seeed's firmware instructions](https://wiki.seeedstudio.com/reSpeaker_usb_v3/).
+The ESP32 flash command below does not update XMOS.
 
-Tài liệu tham khảo phần cứng: [hướng dẫn của Seeed](https://wiki.seeedstudio.com/xiao_respeaker/), [sơ đồ chân, ví dụ I2C và bản nạp XMOS](https://github.com/respeaker/reSpeaker_Lite), [ví dụ thu âm I2S](https://wiki.seeedstudio.com/respeaker_record_and_play/).
+Hardware references: [Seeed guide](https://wiki.seeedstudio.com/xiao_respeaker/),
+[pinout, I2C examples and XMOS images](https://github.com/respeaker/reSpeaker_Lite),
+[I2S recording example](https://wiki.seeedstudio.com/respeaker_record_and_play/).
 
-## Biên dịch và ghép nối
+## Build and pair
 
-Sử dụng ESP-IDF v6.0.1. Cắm cáp USB vào **bo mạch XIAO nhỏ**, nơi cung cấp console USB Serial/JTAG của ESP32 (`303a:1001`). Từ thư mục `esp32/`:
+Use ESP-IDF v6.0.3. Connect USB to the **small XIAO board**, which exposes the
+ESP32's USB Serial/JTAG console (`303a:1001`). From `esp32/`:
 
 ```sh
 tools/board.sh seeed-respeaker-lite build
 idf.py -B build-seeed-respeaker-lite menuconfig
 ```
 
-Trong menuconfig, thiết lập [SDK token](https://gadgets.muse.ai/settings/sdk-tokens) của bạn dưới mục ESP32 Device SDK. Sau đó build lại và nạp:
+In menuconfig, set your [SDK token](https://gadgets.muse.ai/settings/sdk-tokens)
+under ESP32 Device SDK. Then rebuild and flash:
 
 ```sh
 tools/board.sh seeed-respeaker-lite build
 tools/board.sh seeed-respeaker-lite flash /dev/cu.usbmodemXXXX
 ```
 
-Sử dụng cổng serial thực tế; trên Linux thông thường là `/dev/ttyACM0`. Xem [hướng dẫn nạp flash](../AGENTS.md#flash) để biết các bước nhận diện và sao lưu.
+Use the actual serial port; Linux normally exposes `/dev/ttyACM0`.
+See [the flashing guide](../AGENTS.md#flash) for identification and backup steps.
 
-Trong Muse, bật Cài đặt (Settings) > Thiết bị (Devices) > Chế độ nhà phát triển (Developer mode) và thêm thiết bị `MuseGadget-respeaker-XXXXXX`. Nhấn nút BOOT trên XIAO khi được nhắc, sau đó hoàn tất cài đặt Wi-Fi. Khi nhãn bạc của XIAO hướng về phía bạn và cổng USB-C ở trên cùng, BOOT là nút nhỏ bên phải cổng USB-C, có ký hiệu **B**; ký hiệu **R** là nút RESET.
+In Muse, enable Settings > Devices > Developer mode and add
+`MuseGadget-respeaker-XXXXXX`. Press XIAO BOOT when prompted, then finish
+Wi-Fi setup. With the XIAO's silver label facing you and USB-C at the top,
+BOOT is the tiny button to the right of USB-C, marked **B**; **R** is RESET.
 
-## Các thao tác điều khiển và giới hạn
+## Controls and limitations
 
-- Giữ nút BOOT trên XIAO để ghi âm, thả ra để gửi. Câu trả lời là văn bản trong ứng dụng điện thoại; phát âm thanh câu trả lời đòi hỏi tích hợp TTS riêng.
-- Nút Mute trên bo mạch lớn giữ nguyên vai trò phần cứng của nó. Khi bị tắt tiếng (muted), nút BOOT trên XIAO có vai trò cài đặt: giữ 5 giây sẽ xóa thông tin ghép nối và Wi-Fi.
-- Nút Usr trên bo mạch lớn chưa được xử lý trong cấu hình này.
-- Chip XMOS khởi tạo codec và quản lý điều hướng âm thanh tới loa/tai nghe. Đường dẫn loa chuyển đổi luồng phát stereo 48 kHz sang 16 kHz.
+- Hold XIAO BOOT to record, release to send. Replies are text in the phone app;
+  spoken replies require a separate TTS integration.
+- The larger board's Mute button retains its hardware role. When muted,
+  XIAO BOOT has its setup role: a five-second hold forgets pairing and Wi-Fi.
+- The larger board's Usr button is not handled by this profile.
+- XMOS initializes the codec and owns amplifier/headphone routing. The
+  speaker path converts the player's 48 kHz stereo stream to 16 kHz.
 
-Đã kiểm nghiệm thực tế trên phần cứng với XMOS 1.0.9: khởi động, 8 MB PSRAM, mẫu tín hiệu micro, xác nhận ghép nối vật lý, Wi-Fi, kết nối Muse, nhấn để nói và nhận câu trả lời trong ứng dụng điện thoại. Phát qua loa ngoài, nút gạt tắt tiếng vật lý và khôi phục cài đặt gốc chưa được kiểm chứng đầy đủ trên phần cứng. Tính năng cập nhật qua mạng (OTA) tắt theo mặc định.
-
+Tested on hardware with XMOS 1.0.9: boot, 8 MB PSRAM, microphone samples,
+physical pairing confirmation, Wi-Fi, Muse connection, push-to-talk and
+replies in the phone app. Speaker playback, the physical mute toggle and
+setup reset have not been verified on hardware. OTA is disabled by default.

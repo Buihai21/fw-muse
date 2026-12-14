@@ -18,6 +18,8 @@
 # Source: https://github.com/Freenove/Freenove_ESP32_S3_Display
 # Load last, after sdkconfig.defaults and sdkconfig.muse.
 CONFIG_IDF_TARGET="esp32s3"
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-fnk0104b"
+CONFIG_MUSE_DEVICE_MODEL_NAME="Freenove FNK0104B"
 CONFIG_MUSE_BOARD_FNK0104B=y
 CONFIG_HOMEHUB_BUTTON_GPIO=0
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
@@ -32,7 +34,7 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
 CONFIG_SPIRAM_RODATA=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
-CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
@@ -48,3 +50,16 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # That forces Wi-Fi's TX buffers static, in internal RAM: 8, not 16, at 1.6 KB
 # each, which voice over the tunnel doesn't fill.
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+
+# ---- Port (fw-muse -> upstream 7e79a38): live voice call + Vietnamese UI ----
+# Live voice calls with Muse (experimental): tap talk to call, tap again to
+# hang up; hold still sends a voice note. Depends on MUSE_HATCH/SPIRAM, both
+# on for this board.
+CONFIG_MUSE_REALTIME_VOICE=y
+# Screen's own text in Vietnamese (choice MUSE_UI_LANGUAGE; replaces the
+# default English). Replies stay in whatever language you speak.
+CONFIG_MUSE_UI_LANG_VI=y
+# ESP-IDF v6.0.1 compat: upstream's cross-signed bundle verification needs
+# v6.0.3+ (cmake/validate_config.cmake FATALs below it). Off here; the
+# common bundle still applies.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=n
