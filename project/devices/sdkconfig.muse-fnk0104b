@@ -56,6 +56,9 @@ CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 # hang up; hold still sends a voice note. Depends on MUSE_HATCH/SPIRAM, both
 # on for this board.
 CONFIG_MUSE_REALTIME_VOICE=y
+# fw 0.1: software echo cancellation so the user can interrupt Muse
+# while it speaks (barge-in). Only change vs fw 0.0.
+CONFIG_MUSE_VOICE_SOFTWARE_AEC=y
 # Screen's own text in Vietnamese (choice MUSE_UI_LANGUAGE; replaces the
 # default English). Replies stay in whatever language you speak.
 CONFIG_MUSE_UI_LANG_VI=y
